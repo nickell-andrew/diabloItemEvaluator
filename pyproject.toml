@@ -1,0 +1,35 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "d2eval"
+version = "0.1.0"
+description = "Diablo II: Resurrected item evaluator companion app"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.9"
+dependencies = [
+    "httpx>=0.24",
+    "beautifulsoup4>=4.12",
+    "thefuzz[speedup]>=0.22",
+    "opencv-python-headless>=4.9",
+    "mss>=9.0",
+    "pytesseract>=0.3",
+    "PySide6>=6.6",
+    "tomli>=2.0; python_version < '3.11'",
+]
+
+[project.optional-dependencies]
+ocr-fallback = ["paddleocr>=2.7", "paddlepaddle>=2.6"]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "respx>=0.21"]
+
+[project.scripts]
+d2eval = "d2eval.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/d2eval"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

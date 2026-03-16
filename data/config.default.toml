@@ -1,0 +1,31 @@
+[general]
+economy = "Ladder SC"       # "Ladder SC", "Ladder HC", "Non-Ladder SC", "Non-Ladder HC"
+log_level = "INFO"
+
+[capture]
+fps_idle = 5.0
+fps_active = 15.0
+monitor = 0                  # 0 = primary monitor
+
+[ocr]
+engine = "tesseract"         # "tesseract" or "paddleocr"
+confidence_threshold = 70.0  # Below this, fall back to secondary engine
+tesseract_lang = "d2r"
+
+[scraper]
+refresh_threshold_hours = 24
+periodic_refresh_hours = 6
+# Per-site rate limits (requests per second)
+traderie_rps = 0.5
+d2trader_rps = 0.5
+diablo2io_rps = 0.33
+
+[overlay]
+enabled = true
+hotkey = "alt+v"
+opacity = 0.9
+position = "near_tooltip"    # "near_tooltip" or "corner"
+
+[d2jsp]
+# Forum gold to Ber conversion rate (update manually or from rune rate scraping)
+fg_per_ber = 400
