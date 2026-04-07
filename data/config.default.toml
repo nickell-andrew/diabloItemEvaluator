@@ -10,7 +10,8 @@ monitor = 0                  # 0 = primary monitor
 [ocr]
 engine = "tesseract"         # "tesseract" or "paddleocr"
 confidence_threshold = 70.0  # Below this, fall back to secondary engine
-tesseract_lang = "d2r"
+tesseract_lang = "exocet_blizz"  # Custom trained data for D2R Exocet font ("eng" for system default)
+tessdata_dir = ""            # Empty = auto-detect bundled data/tessdata/
 
 [scraper]
 refresh_threshold_hours = 24

@@ -59,7 +59,8 @@ class CaptureConfig:
 class OcrConfig:
     engine: str = "tesseract"
     confidence_threshold: float = 70.0
-    tesseract_lang: str = "d2r"
+    tesseract_lang: str = "exocet_blizz"
+    tessdata_dir: str = ""
 
 
 @dataclass

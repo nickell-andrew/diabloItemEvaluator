@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
+
+from d2eval.config import BUNDLED_DATA_DIR
 
 logger = logging.getLogger(__name__)
 
@@ -26,14 +29,23 @@ class OcrEngine:
 
     def __init__(
         self,
-        tesseract_lang: str = "eng",
+        tesseract_lang: str = "exocet_blizz",
         confidence_threshold: float = 70.0,
         enable_fallback: bool = True,
+        tessdata_dir: str = "",
     ):
         self._tesseract_lang = tesseract_lang
         self._confidence_threshold = confidence_threshold
         self._enable_fallback = enable_fallback
         self._paddle_ocr = None  # Lazy loaded
+
+        # Resolve tessdata directory: explicit > bundled > system default
+        if tessdata_dir:
+            self._tessdata_dir = tessdata_dir
+        else:
+            bundled = BUNDLED_DATA_DIR / "tessdata"
+            traineddata = bundled / f"{tesseract_lang}.traineddata"
+            self._tessdata_dir = str(bundled) if traineddata.is_file() else ""
 
     def recognize(self, image: np.ndarray) -> OcrResult:
         """Run OCR on a preprocessed image.
@@ -59,6 +71,14 @@ class OcrEngine:
 
         return result
 
+    @property
+    def _tesseract_config(self) -> str:
+        """Build Tesseract config string."""
+        parts = ["--psm 6"]  # Assume uniform block of text
+        if self._tessdata_dir:
+            parts.append(f"--tessdata-dir {self._tessdata_dir}")
+        return " ".join(parts)
+
     def _tesseract_ocr(self, image: np.ndarray) -> OcrResult:
         """Run Tesseract OCR."""
         try:
@@ -68,20 +88,31 @@ class OcrEngine:
             data = pytesseract.image_to_data(
                 image,
                 lang=self._tesseract_lang,
-                config="--psm 6",  # Assume uniform block of text
+                config=self._tesseract_config,
                 output_type=pytesseract.Output.DICT,
             )
 
-            # Extract text and confidence
-            words = []
+            # Extract text and confidence, preserving line structure.
+            # Tesseract's image_to_data provides block/par/line numbers
+            # that let us reconstruct newlines between detected lines.
+            lines: list[list[str]] = []
             confidences = []
-            for i, text in enumerate(data["text"]):
-                conf = int(data["conf"][i])
-                if conf > 0 and text.strip():
-                    words.append(text.strip())
-                    confidences.append(conf)
+            prev_line_key = None
 
-            text = " ".join(words)
+            for i, word in enumerate(data["text"]):
+                conf = int(data["conf"][i])
+                if conf <= 0 or not word.strip():
+                    continue
+
+                line_key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
+                if line_key != prev_line_key:
+                    lines.append([])
+                    prev_line_key = line_key
+
+                lines[-1].append(word.strip())
+                confidences.append(conf)
+
+            text = "\n".join(" ".join(words) for words in lines)
             avg_conf = sum(confidences) / len(confidences) if confidences else 0
 
             return OcrResult(text=text, confidence=avg_conf, engine="tesseract")
@@ -94,7 +125,7 @@ class OcrEngine:
                 text = pytesseract.image_to_string(
                     image,
                     lang=self._tesseract_lang,
-                    config="--psm 6",
+                    config=self._tesseract_config,
                 )
                 return OcrResult(text=text.strip(), confidence=50.0, engine="tesseract")
             except Exception:

@@ -51,14 +51,16 @@ class RecognitionPipeline:
         self,
         conn: sqlite3.Connection,
         economy: str = "Ladder SC",
-        ocr_lang: str = "eng",
+        ocr_lang: str = "exocet_blizz",
         ocr_confidence_threshold: float = 70.0,
+        tessdata_dir: str = "",
     ):
         self.conn = conn
         self.economy = economy
         self._ocr = OcrEngine(
             tesseract_lang=ocr_lang,
             confidence_threshold=ocr_confidence_threshold,
+            tessdata_dir=tessdata_dir,
         )
         self._last_tooltip_hash: int = 0
         self._last_result: PipelineResult | None = None
@@ -163,7 +165,7 @@ class RecognitionThread:
         economy: str = "Ladder SC",
         fps_idle: float = 5.0,
         fps_active: float = 15.0,
-        ocr_lang: str = "eng",
+        ocr_lang: str = "exocet_blizz",
         on_result: Callable[[PipelineResult], None] | None = None,
     ):
         self.capture = ScreenCapture(fps_idle=fps_idle, fps_active=fps_active)
