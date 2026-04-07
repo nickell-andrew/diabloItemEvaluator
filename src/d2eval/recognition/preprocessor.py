@@ -8,58 +8,116 @@ import numpy as np
 from d2eval.recognition.item_model import ItemQuality, QUALITY_HSV_RANGES
 
 
-def preprocess_for_ocr(
+def preprocess_for_ocr_legacy(
     tooltip_image: np.ndarray,
-    upscale_factor: int = 2,
+    upscale_factor: int = 3,
 ) -> np.ndarray:
-    """Preprocess a tooltip image for optimal OCR accuracy.
+    """Legacy preprocessor: grayscale → upscale → OTSU.
+
+    Deprecated in favour of :func:`preprocess_for_ocr_v2` which uses
+    luminance thresholding to reject background bleed-through.
 
     Pipeline:
-    1. Upscale for better OCR on small text
-    2. Convert to grayscale
-    3. Adaptive threshold to isolate text from dark background
-    4. Noise removal
+    1. Convert to grayscale
+    2. Upscale for better OCR on small text (3x default)
+    3. OTSU threshold
     """
     if tooltip_image is None or tooltip_image.size == 0:
         return tooltip_image
 
-    img = tooltip_image.copy()
+    if len(tooltip_image.shape) == 3:
+        gray = cv2.cvtColor(tooltip_image, cv2.COLOR_BGR2GRAY)
+    else:
+        gray = tooltip_image.copy()
 
-    # Step 1: Upscale
     if upscale_factor > 1:
-        img = cv2.resize(
-            img,
+        gray = cv2.resize(
+            gray,
             None,
             fx=upscale_factor,
             fy=upscale_factor,
             interpolation=cv2.INTER_CUBIC,
         )
 
-    # Step 2: Convert to grayscale
-    if len(img.shape) == 3:
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    _, binary = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    return binary
+
+
+# Minimum V (brightness) value for text pixels.  SET green is the
+# dimmest quality colour at V=80; bleed-through tops out around V~70.
+_TEXT_V_THRESHOLD = 79  # V >= 80 kept as foreground
+
+
+def preprocess_for_ocr_v2(
+    tooltip_image: np.ndarray,
+    upscale_factor: int = 3,
+) -> np.ndarray:
+    """Luminance-based preprocessor for D2R tooltip OCR.
+
+    Exploits the clean brightness gap in D2R tooltips:
+      - Background: V < 40  (near-black)
+      - Bleed-through: V ~40-70  (inventory art behind semi-transparent tooltip)
+      - Text: V >= 80  (all quality colours)
+
+    Pipeline:
+    1. Build a brightness mask from the V (value) channel in HSV — pixels
+       with V >= 80 are kept, everything else is zeroed out.  This
+       eliminates the dark tooltip background *and* mid-brightness
+       bleed-through from inventory art behind the semi-transparent panel.
+    2. Apply the mask to a standard grayscale conversion of the image so
+       that Tesseract still sees the smooth anti-aliased character edges
+       it needs for accurate recognition.
+    3. Upscale with bicubic interpolation (same as legacy).
+    4. OTSU threshold on the masked grayscale — now bimodal (text vs
+       clean black) so OTSU picks the right split every time.
+    """
+    if tooltip_image is None or tooltip_image.size == 0:
+        return tooltip_image
+
+    # Colour input — build V-channel mask then apply to grayscale
+    if len(tooltip_image.shape) == 3:
+        hsv = cv2.cvtColor(tooltip_image, cv2.COLOR_BGR2HSV)
+        v_channel = hsv[:, :, 2]
+        _, bright_mask = cv2.threshold(
+            v_channel, _TEXT_V_THRESHOLD, 255, cv2.THRESH_BINARY,
+        )
+        gray = cv2.cvtColor(tooltip_image, cv2.COLOR_BGR2GRAY)
+        gray = cv2.bitwise_and(gray, gray, mask=bright_mask)
     else:
-        gray = img
+        # Grayscale input — treat pixel values as brightness directly
+        gray = tooltip_image.copy()
+        _, bright_mask = cv2.threshold(
+            gray, _TEXT_V_THRESHOLD, 255, cv2.THRESH_BINARY,
+        )
+        gray = cv2.bitwise_and(gray, gray, mask=bright_mask)
 
-    # Step 3: Invert (D2R has light text on dark background, OCR expects dark on light)
-    # First enhance contrast
-    gray = cv2.normalize(gray, None, 0, 255, cv2.NORM_MINMAX)
+    # Upscale — bicubic preserves smooth anti-aliased character edges
+    if upscale_factor > 1:
+        gray = cv2.resize(
+            gray,
+            None,
+            fx=upscale_factor,
+            fy=upscale_factor,
+            interpolation=cv2.INTER_CUBIC,
+        )
 
-    # Step 4: Adaptive threshold
-    binary = cv2.adaptiveThreshold(
-        gray,
-        255,
-        cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
-        cv2.THRESH_BINARY,
-        blockSize=11,
-        C=-5,  # Negative C to capture light text on dark
-    )
-
-    # Step 5: Light morphological cleanup to reduce noise
-    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (2, 2))
-    binary = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, kernel)
+    # OTSU on the pre-masked image — histogram is now cleanly bimodal
+    # (black background vs bright text) so OTSU picks the right split
+    _, binary = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
 
     return binary
+
+
+def preprocess_for_ocr(
+    tooltip_image: np.ndarray,
+    upscale_factor: int = 3,
+) -> np.ndarray:
+    """Preprocess a tooltip image for optimal OCR accuracy.
+
+    Dispatches to :func:`preprocess_for_ocr_v2` (luminance-based).
+    Use :func:`preprocess_for_ocr_legacy` for the old OTSU pipeline.
+    """
+    return preprocess_for_ocr_v2(tooltip_image, upscale_factor=upscale_factor)
 
 
 def segment_text_lines(
@@ -85,8 +143,12 @@ def segment_text_lines(
     # Horizontal projection
     h_proj = np.sum(binary, axis=1)
 
-    # Find line boundaries (transitions from low to high projection)
-    threshold = binary.shape[1] * 10  # Minimum pixel count to be "text"
+    # Find line boundaries (transitions from low to high projection).
+    # Scale threshold with image width — small images (low-res tooltips)
+    # need a lower threshold to detect text lines.
+    img_width = binary.shape[1]
+    scale = max(3, min(10, img_width / 50))
+    threshold = int(img_width * scale)  # Minimum pixel count to be "text"
     in_line = False
     lines = []
     line_start = 0
@@ -120,35 +182,78 @@ def detect_quality_from_color(
     tooltip_image: np.ndarray,
     name_region_height: int = 40,
 ) -> ItemQuality:
-    """Detect item quality by analyzing the color of the first line (name).
+    """Detect item quality by analyzing the color of the item name text.
 
-    Samples the top portion of the tooltip and checks which D2R text
-    color range has the most matching pixels.
+    Finds the topmost quality-colored text line in the tooltip and
+    determines quality from the dominant color. Falls back to sampling
+    the top region if no quality-colored text is found.
     """
     if tooltip_image is None or tooltip_image.size == 0:
         return ItemQuality.UNKNOWN
 
-    # Crop to just the name region (top of tooltip)
-    h = min(name_region_height, tooltip_image.shape[0])
-    name_region = tooltip_image[:h, :]
-
-    if len(name_region.shape) != 3:
+    if len(tooltip_image.shape) != 3:
         return ItemQuality.UNKNOWN
 
-    hsv = cv2.cvtColor(name_region, cv2.COLOR_BGR2HSV)
+    hsv = cv2.cvtColor(tooltip_image, cv2.COLOR_BGR2HSV)
 
+    # Scale the name region height based on image size (baseline: 600px tall)
+    img_h = tooltip_image.shape[0]
+    scale = max(img_h / 600, 1.0)
+    region_h = int(name_region_height * scale)
+
+    # For each quality color, find the topmost row that has matching pixels
+    # and count total pixels in that region. The item name is always the
+    # topmost quality-colored text (gold/green/blue/yellow/orange).
     best_quality = ItemQuality.UNKNOWN
+    best_top_row = img_h  # lower = higher in image
     best_count = 0
 
     for quality, (lower, upper) in QUALITY_HSV_RANGES.items():
+        if quality == ItemQuality.NORMAL:
+            # White text is stats, not the name — skip for name detection
+            continue
         mask = cv2.inRange(hsv, np.array(lower), np.array(upper))
-        count = np.count_nonzero(mask)
+        rows_with_pixels = np.where(np.any(mask > 0, axis=1))[0]
+        if len(rows_with_pixels) == 0:
+            continue
+
+        top_row = int(rows_with_pixels[0])
+        # Sample a name-sized region starting from this top row
+        sample_end = min(top_row + region_h, img_h)
+        region_mask = mask[top_row:sample_end, :]
+        count = int(np.count_nonzero(region_mask))
+
+        # Use absolute minimum pixel count rather than percentage of area,
+        # since the crop may be much wider than the actual text.
+        min_pixels = max(50, int(region_h * 3))
+        if count < min_pixels:
+            continue
+
+        # Prefer the quality whose text appears highest (topmost).
+        # If two qualities have similar top positions (within tolerance),
+        # prefer the one with more pixels (more confident match).
+        row_tolerance = max(10, int(region_h * 0.5))
+        if (top_row < best_top_row - row_tolerance or
+                (abs(top_row - best_top_row) <= row_tolerance and count > best_count)):
+            best_top_row = top_row
+            best_count = count
+            best_quality = quality
+
+    if best_quality != ItemQuality.UNKNOWN:
+        return best_quality
+
+    # Fallback: sample the top portion of the image
+    h = min(region_h, img_h)
+    name_region = hsv[:h, :]
+
+    for quality, (lower, upper) in QUALITY_HSV_RANGES.items():
+        mask = cv2.inRange(name_region, np.array(lower), np.array(upper))
+        count = int(np.count_nonzero(mask))
         if count > best_count:
             best_count = count
             best_quality = quality
 
-    # Need a minimum pixel count to be confident
-    min_pixels = name_region.shape[0] * name_region.shape[1] * 0.02
+    min_pixels = max(50, int(region_h * 3))
     if best_count < min_pixels:
         return ItemQuality.UNKNOWN
 

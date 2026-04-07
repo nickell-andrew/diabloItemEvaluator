@@ -18,16 +18,32 @@ class ItemQuality(Enum):
     UNKNOWN = "unknown"
 
 
-# HSV color ranges for D2R tooltip text quality detection
+# HSV color ranges for D2R tooltip text quality detection.
+# Ranges are intentionally wide to handle JPEG compression artifacts and
+# font anti-aliasing which reduce saturation of colored text.
 # Format: (H_min, S_min, V_min), (H_max, S_max, V_max)
 QUALITY_HSV_RANGES = {
-    ItemQuality.UNIQUE: ((15, 100, 150), (35, 255, 255)),    # Gold/tan
-    ItemQuality.SET: ((35, 80, 100), (85, 255, 255)),        # Green
-    ItemQuality.RARE: ((20, 80, 180), (35, 255, 255)),       # Yellow
-    ItemQuality.MAGIC: ((100, 80, 150), (130, 255, 255)),    # Blue
-    ItemQuality.CRAFT: ((8, 100, 150), (20, 255, 255)),      # Orange
-    ItemQuality.NORMAL: ((0, 0, 180), (180, 30, 255)),       # White/grey
+    ItemQuality.UNIQUE: ((15, 30, 120), (35, 255, 255)),     # Gold/tan
+    ItemQuality.SET: ((35, 40, 80), (85, 255, 255)),         # Green
+    ItemQuality.RARE: ((20, 40, 150), (35, 255, 255)),       # Yellow
+    ItemQuality.MAGIC: ((100, 40, 100), (130, 255, 255)),    # Blue
+    ItemQuality.CRAFT: ((8, 80, 120), (15, 255, 255)),        # Orange
+    ItemQuality.NORMAL: ((0, 0, 170), (180, 30, 255)),       # White/grey
 }
+
+# All D2R tooltip text colors for detection (superset of QUALITY_HSV_RANGES).
+# Includes non-quality colors like red (unmet requirements) and gray (UI hints).
+D2R_TEXT_HSV_RANGES: list[tuple[tuple[int, int, int], tuple[int, int, int]]] = [
+    ((15, 80, 150), (35, 255, 255)),      # Gold/unique names & stat values
+    ((35, 60, 80), (85, 255, 255)),       # Green/set item names
+    ((100, 60, 120), (130, 255, 255)),    # Blue/magic item names
+    ((20, 60, 180), (35, 255, 255)),      # Yellow/rare item names
+    ((8, 100, 150), (20, 255, 255)),      # Orange/craft item names
+    ((0, 0, 170), (180, 30, 255)),        # White/normal text & descriptions
+    ((0, 120, 100), (10, 255, 255)),      # Red/unmet requirements (low hue)
+    ((170, 120, 100), (180, 255, 255)),   # Red/unmet requirements (high hue wrap)
+    ((0, 0, 100), (180, 30, 170)),        # Gray/"Hold Shift to Compare", socket info
+]
 
 
 @dataclass

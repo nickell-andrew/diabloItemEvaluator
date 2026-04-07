@@ -11,7 +11,7 @@ from typing import Callable
 import numpy as np
 
 from d2eval.recognition.capture import ScreenCapture
-from d2eval.recognition.detector import detect_tooltip, is_same_tooltip
+from d2eval.recognition.detector import detect_tooltip, is_same_tooltip, refine_tooltip_bounds
 from d2eval.recognition.item_model import RecognizedItem, TooltipRegion
 from d2eval.recognition.ocr_engine import OcrEngine
 from d2eval.recognition.parser import parse_tooltip_text, stats_to_dict
@@ -92,20 +92,25 @@ class RecognitionPipeline:
         logger.debug("New tooltip detected at (%d, %d) %dx%d",
                       tooltip.x, tooltip.y, tooltip.width, tooltip.height)
 
-        # Step 3: Extract tooltip image
-        tooltip_img = frame[
-            tooltip.y : tooltip.y + tooltip.height,
-            tooltip.x : tooltip.x + tooltip.width,
+        # Step 3: Refine tooltip bounds to the actual dark rectangle
+        # (text-first detection may capture a broad area with nearby UI text)
+        t0 = time.perf_counter()
+        refined = refine_tooltip_bounds(frame, tooltip)
+        timings["refine"] = time.perf_counter() - t0
+
+        refined_img = frame[
+            refined.y : refined.y + refined.height,
+            refined.x : refined.x + refined.width,
         ]
 
-        # Step 4: Detect quality from color
+        # Step 4: Detect quality from color (using refined crop)
         t0 = time.perf_counter()
-        quality = detect_quality_from_color(tooltip_img)
+        quality = detect_quality_from_color(refined_img)
         timings["quality"] = time.perf_counter() - t0
 
-        # Step 5: Preprocess for OCR
+        # Step 5: Preprocess for OCR (using refined crop)
         t0 = time.perf_counter()
-        processed = preprocess_for_ocr(tooltip_img)
+        processed = preprocess_for_ocr(refined_img)
         timings["preprocess"] = time.perf_counter() - t0
 
         # Step 6: OCR
