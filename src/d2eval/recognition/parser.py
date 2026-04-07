@@ -73,11 +73,38 @@ STAT_PATTERNS: list[tuple[str, str]] = [
     (r"\+(\d+)\s+Absorbs?\s+(Fire|Cold|Lightning)", None),
 ]
 
-# Pattern for ethereal detection
-ETHEREAL_PATTERN = re.compile(r"Ethereal\s*\(Cannot\s+Be\s+Repaired\)", re.IGNORECASE)
+# Common OCR character substitutions from D2R's Exocet font.
+# Applied before regex matching to normalize misreadings.
+_OCR_CHAR_MAP = str.maketrans({
+    "é": "e",
+    "è": "e",
+    "ê": "e",
+    "ë": "e",
+    "à": "a",
+    "á": "a",
+    "ô": "o",
+    "ö": "o",
+    "@": "O",
+    "§": "5",
+    "¢": "c",
+    "°": "o",
+    "«": "",
+    "»": "",
+})
 
-# Pattern for socket detection
-SOCKET_PATTERN = re.compile(r"Socketed\s*\((\d+)\)", re.IGNORECASE)
+# Pattern for ethereal detection — tolerates OCR artifacts like J for )
+ETHEREAL_PATTERN = re.compile(
+    r"Ethereal\s*[\(\[]?\s*Cannot\s+Be\s+Repaired\s*[\)\]J,]?",
+    re.IGNORECASE,
+)
+
+# Pattern for socket detection — tolerates truncated "Sockete" and OCR artifacts
+SOCKET_PATTERN = re.compile(r"Sockete?d?\s*[\(\[](\d+)[\)\]J,]?", re.IGNORECASE)
+
+
+def _normalize_ocr_text(text: str) -> str:
+    """Normalize common OCR character substitutions."""
+    return text.translate(_OCR_CHAR_MAP)
 
 
 def parse_tooltip_text(
@@ -93,7 +120,8 @@ def parse_tooltip_text(
     Returns:
         RecognizedItem with parsed name, stats, and metadata.
     """
-    lines = [line.strip() for line in raw_text.split("\n") if line.strip()]
+    normalized = _normalize_ocr_text(raw_text)
+    lines = [line.strip() for line in normalized.split("\n") if line.strip()]
     if not lines:
         return RecognizedItem(raw_text=raw_text, name="", quality=quality)
 
@@ -110,11 +138,11 @@ def parse_tooltip_text(
             base_type = second
             stat_start_idx = 2
 
-    # Check for ethereal
-    is_ethereal = bool(ETHEREAL_PATTERN.search(raw_text))
+    # Check for ethereal (search normalized text for OCR artifact tolerance)
+    is_ethereal = bool(ETHEREAL_PATTERN.search(normalized))
 
-    # Check for sockets
-    socket_match = SOCKET_PATTERN.search(raw_text)
+    # Check for sockets (tolerates truncated "Sockete" and bracket substitutions)
+    socket_match = SOCKET_PATTERN.search(normalized)
     socket_count = int(socket_match.group(1)) if socket_match else None
 
     # Parse stat lines
