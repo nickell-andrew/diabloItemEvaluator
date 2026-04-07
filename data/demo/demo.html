@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>d2eval Demo</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            /* Mid-gray body so browser chrome + page surround is NOT near-black.
+               The tooltip detector looks for dark rectangles (V < 40) against a
+               lighter background — this gray ensures only the tooltip region
+               inside the screenshot triggers detection. */
+            background: #505050;
+            color: #c0a060;
+            font-family: 'Exocet', 'Times New Roman', serif;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        header {
+            text-align: center;
+            padding: 20px 20px 8px;
+        }
+
+        header h1 {
+            font-size: 24px;
+            color: #d4af37;
+            text-shadow: 0 0 10px rgba(212, 175, 55, 0.4);
+            letter-spacing: 2px;
+        }
+
+        .instructions {
+            color: #ccc;
+            font-family: sans-serif;
+            font-size: 12px;
+            margin-top: 6px;
+            line-height: 1.4;
+        }
+
+        .instructions kbd {
+            background: #333;
+            border: 1px solid #555;
+            border-radius: 3px;
+            padding: 1px 5px;
+            font-size: 11px;
+            color: #eee;
+        }
+
+        .stage {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
+            padding: 10px 20px;
+        }
+
+        /* Container that holds the screenshot — sized to fit naturally */
+        .screenshot-frame {
+            border: 2px solid #333;
+            background: #505050;
+            line-height: 0; /* remove gap below img */
+        }
+
+        .screenshot-frame img {
+            display: none;
+            /* Scale down full-size screenshots to fit the browser window.
+               The capture system grabs whatever the browser renders, so
+               the detector works on the scaled-down version. */
+            max-width: 900px;
+            max-height: 600px;
+            width: auto;
+            height: auto;
+            object-fit: contain;
+        }
+
+        .screenshot-frame img.active {
+            display: block;
+        }
+
+        /* Navigation */
+        .nav {
+            display: flex;
+            gap: 12px;
+            margin-top: 12px;
+            align-items: center;
+        }
+
+        .nav button {
+            background: #333;
+            color: #d4af37;
+            border: 1px solid #d4af37;
+            padding: 6px 20px;
+            font-size: 13px;
+            cursor: pointer;
+            letter-spacing: 1px;
+            transition: all 0.2s;
+        }
+
+        .nav button:hover {
+            background: #d4af37;
+            color: #111;
+        }
+
+        .nav .counter {
+            color: #ccc;
+            font-family: sans-serif;
+            font-size: 13px;
+            min-width: 60px;
+            text-align: center;
+        }
+
+        .item-label {
+            margin-top: 8px;
+            color: #d4af37;
+            font-size: 15px;
+            text-align: center;
+            min-height: 22px;
+        }
+
+        .auto-cycle {
+            margin-top: 10px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .auto-cycle label {
+            color: #ccc;
+            font-family: sans-serif;
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        .auto-cycle input[type="checkbox"] {
+            accent-color: #d4af37;
+        }
+
+        .auto-cycle select {
+            background: #333;
+            color: #d4af37;
+            border: 1px solid #555;
+            padding: 2px 6px;
+            font-size: 11px;
+        }
+
+        .status {
+            margin-top: 8px;
+            font-family: monospace;
+            font-size: 11px;
+            color: #999;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>d2eval Demo</h1>
+        <p class="instructions">
+            This page displays D2R screenshots for the overlay to capture.<br>
+            Run <kbd>d2eval run --demo</kbd> &mdash; the overlay captures from this browser window.<br>
+            Use <kbd>&larr;</kbd> <kbd>&rarr;</kbd> arrow keys or buttons below to switch items.
+        </p>
+    </header>
+
+    <div class="stage">
+        <div class="screenshot-frame" id="frame">
+            <!-- Screenshots inserted by JS -->
+        </div>
+
+        <div class="item-label" id="itemLabel"></div>
+
+        <div class="nav">
+            <button id="prevBtn">&larr; Prev</button>
+            <span class="counter" id="counter">1 / 3</span>
+            <button id="nextBtn">Next &rarr;</button>
+        </div>
+
+        <div class="auto-cycle">
+            <input type="checkbox" id="autoCycle">
+            <label for="autoCycle">Auto-cycle every</label>
+            <select id="cycleInterval">
+                <option value="3000">3s</option>
+                <option value="5000" selected>5s</option>
+                <option value="8000">8s</option>
+                <option value="12000">12s</option>
+            </select>
+        </div>
+
+        <div class="status" id="status">Waiting for d2eval overlay...</div>
+    </div>
+
+    <script>
+        const ITEMS = [
+            { src: "bmmt1kjln4181.jpg",  label: "Rune Master Ettin Axe" },
+            { src: "d2r_grief.jpg",      label: "Grief Phase Blade (4K)" },
+            { src: "Grief_LCR.webp",     label: "Grief (low-res capture)" },
+        ];
+
+        const frame = document.getElementById('frame');
+        const counter = document.getElementById('counter');
+        const itemLabel = document.getElementById('itemLabel');
+        const statusEl = document.getElementById('status');
+        const autoCycleCheckbox = document.getElementById('autoCycle');
+        const cycleIntervalSelect = document.getElementById('cycleInterval');
+        let currentIdx = 0;
+        let cycleTimer = null;
+
+        // Pre-create all <img> elements
+        const imgElements = ITEMS.map((item) => {
+            const img = document.createElement('img');
+            img.src = item.src;
+            img.alt = item.label;
+            frame.appendChild(img);
+            return img;
+        });
+
+        function show(idx) {
+            currentIdx = ((idx % ITEMS.length) + ITEMS.length) % ITEMS.length;
+            imgElements.forEach((img, i) => {
+                img.classList.toggle('active', i === currentIdx);
+            });
+            counter.textContent = `${currentIdx + 1} / ${ITEMS.length}`;
+            itemLabel.textContent = ITEMS[currentIdx].label;
+            statusEl.textContent = `Showing: ${ITEMS[currentIdx].src}`;
+        }
+
+        document.getElementById('prevBtn').addEventListener('click', () => show(currentIdx - 1));
+        document.getElementById('nextBtn').addEventListener('click', () => show(currentIdx + 1));
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowLeft') show(currentIdx - 1);
+            if (e.key === 'ArrowRight') show(currentIdx + 1);
+        });
+
+        // Auto-cycle
+        function startCycle() {
+            stopCycle();
+            const ms = parseInt(cycleIntervalSelect.value);
+            cycleTimer = setInterval(() => show(currentIdx + 1), ms);
+        }
+
+        function stopCycle() {
+            if (cycleTimer) { clearInterval(cycleTimer); cycleTimer = null; }
+        }
+
+        autoCycleCheckbox.addEventListener('change', () => {
+            autoCycleCheckbox.checked ? startCycle() : stopCycle();
+        });
+        cycleIntervalSelect.addEventListener('change', () => {
+            if (autoCycleCheckbox.checked) startCycle();
+        });
+
+        show(0);
+    </script>
+</body>
+</html>

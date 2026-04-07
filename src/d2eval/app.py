@@ -41,9 +41,10 @@ class CaptureWorker(QObject):
     result_ready = Signal(object)    # PipelineResult or None
     status_changed = Signal(str)
 
-    def __init__(self, config: AppConfig):
+    def __init__(self, config: AppConfig, window_title: str | None = None):
         super().__init__()
         self._config = config
+        self._window_title = window_title
         self._running = False
         self._pipeline: RecognitionPipeline | None = None
         self._capture: ScreenCapture | None = None
@@ -56,10 +57,12 @@ class CaptureWorker(QObject):
             economy=self._config.economy,
             ocr_lang=self._config.ocr.tesseract_lang,
             ocr_confidence_threshold=self._config.ocr.confidence_threshold,
+            tessdata_dir=self._config.ocr.tessdata_dir,
         )
         self._capture = ScreenCapture(
             fps_idle=self._config.capture.fps_idle,
             fps_active=self._config.capture.fps_active,
+            window_title=self._window_title,
         )
         self._running = True
         self.status_changed.emit("Scanning...")
@@ -107,8 +110,10 @@ class D2EvalApp:
     - Capture + recognition thread (background)
     """
 
-    def __init__(self, config: AppConfig | None = None):
+    def __init__(self, config: AppConfig | None = None, demo: bool = False):
         self._config = config or load_config()
+        self._demo = demo
+        self._demo_window_title = "d2eval Demo" if demo else None
         self._app: QApplication | None = None
         self._overlay: OverlayWindow | None = None
         self._tray: TrayIcon | None = None
@@ -147,7 +152,26 @@ class D2EvalApp:
 
         logger.info("d2eval started. Economy: %s", self._config.economy)
 
+        # In demo mode, launch demo page and auto-start scanning
+        if self._demo:
+            self._launch_demo()
+
         return self._app.exec()
+
+    def _launch_demo(self) -> None:
+        """Open demo HTML page in the default browser and auto-start scanning."""
+        import webbrowser
+        from d2eval.config import BUNDLED_DATA_DIR
+
+        demo_html = BUNDLED_DATA_DIR / "demo" / "demo.html"
+        if demo_html.exists():
+            webbrowser.open(demo_html.as_uri())
+            logger.info("Opened demo page: %s", demo_html)
+        else:
+            logger.warning("Demo page not found: %s", demo_html)
+
+        # Give the browser a moment to open, then start scanning
+        QTimer.singleShot(2000, self._start_capture)
 
     def _setup_hotkey(self) -> None:
         """Bind the configured hotkey to toggle the overlay."""
@@ -240,7 +264,7 @@ class D2EvalApp:
         if self._capture_thread and self._capture_thread.is_alive():
             return
 
-        self._capture_worker = CaptureWorker(self._config)
+        self._capture_worker = CaptureWorker(self._config, window_title=self._demo_window_title)
         self._capture_worker.result_ready.connect(self._on_result)
         self._capture_worker.status_changed.connect(self._on_status)
 

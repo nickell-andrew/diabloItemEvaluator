@@ -188,7 +188,13 @@ def cmd_run(args: argparse.Namespace) -> None:
     if args.economy:
         config.economy = args.economy
 
-    app = D2EvalApp(config)
+    demo = getattr(args, "demo", False)
+    if demo:
+        print("Starting in demo mode...")
+        print("A browser window with D2R tooltips will open.")
+        print("The overlay will capture from that window.\n")
+
+    app = D2EvalApp(config, demo=demo)
     sys.exit(app.run())
 
 
@@ -260,6 +266,12 @@ def main():
     # run - launch overlay GUI
     run_parser = subparsers.add_parser("run", help="Launch the overlay GUI")
     run_parser.add_argument("--economy", help="Economy (e.g., 'Ladder SC')")
+    run_parser.add_argument("--demo", action="store_true",
+                            help="Demo mode: open a browser with tooltip images and capture from it")
+
+    # demo - shortcut for `run --demo`
+    demo_parser = subparsers.add_parser("demo", help="Launch in demo mode (captures from a browser window)")
+    demo_parser.add_argument("--economy", help="Economy (e.g., 'Ladder SC')")
 
     # fg - add forum gold prices manually
     fg_parser = subparsers.add_parser("fg", help="Add a d2jsp Forum Gold price manually")
@@ -271,6 +283,9 @@ def main():
     args = parser.parse_args()
 
     if args.command == "run":
+        cmd_run(args)
+    elif args.command == "demo":
+        args.demo = True
         cmd_run(args)
     elif args.command == "lookup":
         cmd_lookup(args)
