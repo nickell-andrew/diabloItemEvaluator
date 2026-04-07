@@ -7,7 +7,7 @@ name = "d2eval"
 version = "0.1.0"
 description = "Diablo II: Resurrected item evaluator companion app"
 readme = "README.md"
-license = "GPL-3.0-or-later"
+license = "MIT"
 requires-python = ">=3.9"
 dependencies = [
     "httpx>=0.24",
