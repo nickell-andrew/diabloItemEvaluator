@@ -18,12 +18,18 @@ logger = logging.getLogger(__name__)
 class ScreenCapture:
     """Captures screen frames using mss, optionally targeting the D2R window."""
 
-    def __init__(self, fps_idle: float = 5.0, fps_active: float = 15.0, monitor: int = 0):
+    def __init__(
+        self,
+        fps_idle: float = 5.0,
+        fps_active: float = 15.0,
+        monitor: int = 0,
+        window_title: str | None = None,
+    ):
         self.fps_idle = fps_idle
         self.fps_active = fps_active
         self.monitor = monitor
         self.stop_event = Event()
-        self._platform = get_platform()
+        self._platform = get_platform(window_title=window_title)
         self._sct: mss.mss | None = None
         self._active = False  # Whether a tooltip was recently detected
 

@@ -19,12 +19,17 @@ D2R_WINDOW_TITLES = [
 class WindowsPlatform(PlatformBase):
     """Windows platform implementation using win32gui."""
 
+    def __init__(self, window_title: str | None = None):
+        self._override_title = window_title
+
     def find_d2r_window(self) -> WindowInfo | None:
         try:
             import ctypes
             from ctypes import wintypes
 
             user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+
+            titles = [self._override_title] if self._override_title else D2R_WINDOW_TITLES
 
             # Callback to enumerate windows
             found: list[WindowInfo] = []
@@ -38,7 +43,7 @@ class WindowsPlatform(PlatformBase):
                 user32.GetWindowTextW(hwnd, buf, length + 1)
                 title = buf.value
 
-                for pattern in D2R_WINDOW_TITLES:
+                for pattern in titles:
                     if pattern.lower() in title.lower():
                         rect = wintypes.RECT()
                         user32.GetWindowRect(hwnd, ctypes.byref(rect))

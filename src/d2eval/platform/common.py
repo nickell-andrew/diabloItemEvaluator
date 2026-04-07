@@ -35,11 +35,19 @@ class PlatformBase(ABC):
         ...
 
 
-def get_platform() -> PlatformBase:
-    """Get the platform-specific implementation."""
+def get_platform(window_title: str | None = None) -> PlatformBase:
+    """Get the platform-specific implementation.
+
+    Args:
+        window_title: Optional override to target a specific window by title.
+                      Used in demo mode to target a browser window instead of D2R.
+    """
     if sys.platform == "win32":
         from d2eval.platform.windows import WindowsPlatform
-        return WindowsPlatform()
+        return WindowsPlatform(window_title=window_title)
+    elif sys.platform == "darwin":
+        from d2eval.platform.macos import MacOSPlatform
+        return MacOSPlatform(window_title=window_title)
     else:
         from d2eval.platform.linux import LinuxPlatform
-        return LinuxPlatform()
+        return LinuxPlatform(window_title=window_title)

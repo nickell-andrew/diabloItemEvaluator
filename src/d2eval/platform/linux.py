@@ -22,15 +22,20 @@ D2R_WINDOW_TITLES = [
 class LinuxPlatform(PlatformBase):
     """Linux platform implementation using xdotool/wmctrl."""
 
+    def __init__(self, window_title: str | None = None):
+        self._override_title = window_title
+
     def find_d2r_window(self) -> WindowInfo | None:
+        titles = [self._override_title] if self._override_title else D2R_WINDOW_TITLES
+
         # Try xdotool first (most common)
-        for title in D2R_WINDOW_TITLES:
+        for title in titles:
             window = self._find_with_xdotool(title)
             if window:
                 return window
 
         # Fallback: try wmctrl
-        for title in D2R_WINDOW_TITLES:
+        for title in titles:
             window = self._find_with_wmctrl(title)
             if window:
                 return window
